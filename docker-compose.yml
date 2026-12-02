@@ -1,0 +1,27 @@
+# Runs the whole app for local use: docker compose up --build
+services:
+  mock-vendor:
+    build: ./mock-vendor
+    environment:
+      API_KEY: ${VENDOR_API_KEY:-local-dev-key}
+      ERROR_RATE: ${ERROR_RATE:-0.2}
+      SLOW_RATE: ${SLOW_RATE:-0.1}
+      SLOW_SECONDS: ${SLOW_SECONDS:-10}
+
+  backend:
+    build: ./backend
+    environment:
+      VENDOR_API_URL: http://mock-vendor:8001
+      ALLOW_HTTP_VENDOR: true  # local use only
+      VENDOR_API_KEY: ${VENDOR_API_KEY:-local-dev-key}
+      VENDOR_TIMEOUT_SECONDS: ${VENDOR_TIMEOUT_SECONDS:-5}
+    depends_on:
+      - mock-vendor
+
+  # The only part reachable from outside.
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
