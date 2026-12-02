@@ -1,0 +1,123 @@
+import asyncio
+import json
+from collections.abc import Callable
+from decimal import Decimal
+
+import httpx2
+import pytest
+
+from examples import LOAN, QUOTE
+from quotes.adapters.http_commission_quoter import HttpCommissionQuoter
+from quotes.application.ports import QuoteFailed, QuoteTimedOut
+
+pytestmark = pytest.mark.anyio
+
+API_KEY = "the-secret-key"
+VENDOR_QUOTE = {"quoteId": "quote-1", "commissionRate": 0.015, "totalCommission": 3750.0}
+
+
+def quoter(
+    vendor: Callable[[httpx2.Request], httpx2.Response], timeout_seconds: float = 5
+) -> HttpCommissionQuoter:
+    client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(vendor), base_url="https://vendor.example"
+    )
+    return HttpCommissionQuoter(client, API_KEY, timeout_seconds)
+
+
+async def test_sends_the_loan_and_api_key_and_returns_the_quote() -> None:
+    requests: list[httpx2.Request] = []
+
+    def vendor(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json=VENDOR_QUOTE)
+
+    assert await quoter(vendor).quote(LOAN) == QUOTE
+
+    [request] = requests
+    assert request.method == "POST"
+    assert request.url == "https://vendor.example/commission-quotes"
+    assert request.headers["api-key"] == API_KEY
+    assert json.loads(request.content) == {
+        "loanAmount": 250000,
+        "loanTermInMonths": 48,
+        "riskBand": "MEDIUM",
+    }
+
+
+async def test_decimal_values_are_read_exactly() -> None:
+    body = VENDOR_QUOTE | {"commissionRate": 0.0125, "totalCommission": 1234567.89}
+
+    quote = await quoter(lambda _: httpx2.Response(200, json=body)).quote(LOAN)
+
+    assert quote.commission_rate == Decimal("0.0125")
+    assert quote.total_commission == Decimal("1234567.89")
+
+
+@pytest.mark.parametrize("status", [302, 400, 422, 429, 500, 503])
+async def test_an_error_from_the_vendor_is_a_failure_and_is_not_retried(status: int) -> None:
+    calls = 0
+
+    def vendor(_: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(status)
+
+    with pytest.raises(QuoteFailed, match=str(status)):
+        await quoter(vendor).quote(LOAN)
+    assert calls == 1
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_api_key_is_reported_without_revealing_it(status: int) -> None:
+    with pytest.raises(QuoteFailed, match="VENDOR_API_KEY") as failure:
+        await quoter(lambda _: httpx2.Response(status)).quote(LOAN)
+    assert API_KEY not in str(failure.value)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "<html>Maintenance</html>",
+        "{}",
+        json.dumps(VENDOR_QUOTE | {"quoteId": ""}),
+        json.dumps(VENDOR_QUOTE | {"commissionRate": None}),
+        json.dumps(VENDOR_QUOTE | {"totalCommission": -1}),
+        json.dumps(VENDOR_QUOTE | {"totalCommission": float("nan")}),
+    ],
+)
+async def test_a_response_that_breaks_the_contract_is_a_failure(body: str) -> None:
+    with pytest.raises(QuoteFailed, match="contract"):
+        await quoter(lambda _: httpx2.Response(200, text=body)).quote(LOAN)
+
+
+async def test_an_unreachable_vendor_is_a_failure() -> None:
+    def vendor(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("Connection refused")
+
+    with pytest.raises(QuoteFailed, match="reach"):
+        await quoter(vendor).quote(LOAN)
+
+
+async def test_a_vendor_that_keeps_sending_slowly_still_times_out() -> None:
+    """Each read is quick, so only a limit on the whole exchange stops this."""
+
+    async def drip(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+        try:
+            while True:
+                writer.write(b" ")
+                await writer.drain()
+                await asyncio.sleep(0.02)
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(drip, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+        with pytest.raises(QuoteTimedOut):
+            await HttpCommissionQuoter(client, API_KEY, timeout_seconds=0.2).quote(LOAN)
+    server.close()

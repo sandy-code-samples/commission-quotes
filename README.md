@@ -33,3 +33,41 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 ```
+
+## Backend
+
+The only part that talks to the vendor, so the API key stays on the server. Start the mock vendor first, then in another terminal:
+
+```sh
+cd backend
+cp .env.example .env
+uv run --env-file .env uvicorn main:create_app --factory --app-dir src --port 8000
+```
+
+```sh
+curl -X POST localhost:8000/api/quotes -H 'Content-Type: application/json' \
+  -d '{"loanAmount": 250000, "loanTermInMonths": 48, "riskBand": "MEDIUM"}'
+```
+
+Interactive API docs are at http://localhost:8000/docs.
+
+| What happens | Response |
+|---|---|
+| Loan details are invalid | 422, naming each field |
+| The vendor takes longer than `VENDOR_TIMEOUT_SECONDS` | 504 |
+| The vendor fails, is unreachable, refuses our API key or breaks the contract | 502 |
+
+Every 5xx has a `requestId` that finds the cause in the backend's log. The cause itself is not sent to the browser.
+
+Requests to the vendor are not retried. The contract has no idempotency key, so retrying one that timed out could create a second quote. The user decides whether to try again.
+
+A loan needs an amount above $0 with at most two decimal places, and a term of at least one whole month. The brief gives no lending limits, so none are enforced.
+
+Run the checks from `backend/`. The end-to-end tests start the mock vendor themselves.
+
+```sh
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run lint-imports      # fails if the domain or application imports an adapter or technology
+```

@@ -1,0 +1,63 @@
+[project]
+name = "quotes"
+version = "0.1.0"
+description = "Generates commission quotes for loans"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi",
+    "httpx2",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "import-linter",
+    "mock-vendor",
+    "mypy",
+    "pytest",
+    "ruff",
+]
+
+# Only the end-to-end tests use the mock vendor, and only by running it as a server.
+[tool.uv.sources]
+mock-vendor = { path = "../mock-vendor", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quotes"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "TID251"]
+
+# The domain and application never read the clock, random values or the environment.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "Read the clock in main and pass it in"
+"datetime.date.today".msg = "Read the clock in main and pass it in"
+"time.time".msg = "Read the clock in main and pass it in"
+"uuid.uuid4".msg = "Generate IDs in main and pass the generator in"
+"random".msg = "Random values belong in adapters or main"
+"secrets".msg = "Random values belong in adapters or main"
+"os.environ".msg = "Only main reads the environment"
+"os.getenv".msg = "Only main reads the environment"
+
+[tool.ruff.lint.per-file-ignores]
+"src/*/adapters/**" = ["TID251"]
+"src/main.py" = ["TID251"]
+"tests/**" = ["TID251"]
+
+[tool.mypy]
+strict = true
+mypy_path = ["src", "tests"]
+files = ["src", "tests"]
+explicit_package_bases = true

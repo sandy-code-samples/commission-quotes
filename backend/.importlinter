@@ -1,0 +1,31 @@
+[importlinter]
+root_package = quotes
+include_external_packages = True
+
+[importlinter:contract:layers]
+name = Adapters depend on the application, and the application on the domain
+type = layers
+containers =
+    quotes
+layers =
+    adapters
+    application
+    domain
+
+[importlinter:contract:cycles]
+name = No import cycles between modules
+type = acyclic_siblings
+ancestors =
+    quotes
+
+[importlinter:contract:technology]
+name = The domain and the application never import technology
+type = forbidden
+source_modules =
+    quotes.domain
+    quotes.application
+forbidden_modules =
+    fastapi
+    starlette
+    pydantic
+    httpx2
