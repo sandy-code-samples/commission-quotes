@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated
 
 import httpx2
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from quotes.application.ports import CommissionQuoter, QuoteFailed, QuoteTimedOut
 from quotes.domain.commission_quote import CommissionQuote
@@ -27,7 +27,9 @@ class HttpCommissionQuoter(CommissionQuoter):
     second quote. Whether to try again is left to the user.
     """
 
-    def __init__(self, client: httpx2.AsyncClient, api_key: str, timeout_seconds: float) -> None:
+    def __init__(
+        self, client: httpx2.AsyncClient, api_key: SecretStr, timeout_seconds: float
+    ) -> None:
         self._client = client
         self._api_key = api_key
         self._timeout_seconds = timeout_seconds
@@ -55,7 +57,7 @@ class HttpCommissionQuoter(CommissionQuoter):
             async with asyncio.timeout(self._timeout_seconds):
                 return await self._client.post(
                     "/commission-quotes",
-                    headers={"api-key": self._api_key},
+                    headers={"api-key": self._api_key.get_secret_value()},
                     timeout=None,
                     json={
                         # The contract uses JSON numbers. Amounts are limited to 15 digits, which

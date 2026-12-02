@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 from examples import LOAN, QUOTE
 from quotes.adapters.http_commission_quoter import HttpCommissionQuoter
@@ -22,7 +23,7 @@ def quoter(
     client = httpx2.AsyncClient(
         transport=httpx2.MockTransport(vendor), base_url="https://vendor.example"
     )
-    return HttpCommissionQuoter(client, API_KEY, timeout_seconds)
+    return HttpCommissionQuoter(client, SecretStr(API_KEY), timeout_seconds)
 
 
 async def test_sends_the_loan_and_api_key_and_returns_the_quote() -> None:
@@ -119,5 +120,5 @@ async def test_a_vendor_that_keeps_sending_slowly_still_times_out() -> None:
     port = server.sockets[0].getsockname()[1]
     async with httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
         with pytest.raises(QuoteTimedOut):
-            await HttpCommissionQuoter(client, API_KEY, timeout_seconds=0.2).quote(LOAN)
+            await HttpCommissionQuoter(client, SecretStr(API_KEY), timeout_seconds=0.2).quote(LOAN)
     server.close()

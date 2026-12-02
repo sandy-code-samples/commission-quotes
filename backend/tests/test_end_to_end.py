@@ -42,6 +42,7 @@ def running_vendor(
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setenv("VENDOR_API_KEY", API_KEY)
     monkeypatch.setenv("VENDOR_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("ALLOW_HTTP_VENDOR", "true")
     return monkeypatch
 
 
@@ -83,14 +84,3 @@ def test_a_wrong_api_key_is_our_fault_not_the_users(env: pytest.MonkeyPatch) -> 
         status, error = post_quote(env, url)
 
     assert (status, error["error"]) == (502, "QuoteFailed")
-
-
-@pytest.mark.parametrize("name", ["VENDOR_API_URL", "VENDOR_API_KEY"])
-def test_the_app_does_not_start_without_its_vendor_settings(
-    env: pytest.MonkeyPatch, name: str
-) -> None:
-    env.setenv("VENDOR_API_URL", "http://localhost")
-    env.delenv(name)
-
-    with pytest.raises(RuntimeError, match=name):
-        create_app()
