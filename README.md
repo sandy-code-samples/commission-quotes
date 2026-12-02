@@ -2,7 +2,9 @@
 
 Staff enter loan details and get a commission quote from a third-party vendor. The vendor's API is not available yet, so this repository includes a mock of it.
 
-Needs [uv](https://docs.astral.sh/uv/), which installs Python 3.14 if it is missing.
+Needs [uv](https://docs.astral.sh/uv/), which installs Python 3.14 if it is missing. The frontend needs Node.js 24 (24.15 or later) or 26.
+
+Start the three parts in this order, each in its own terminal, then open http://localhost:5173.
 
 ## Mock vendor API
 
@@ -70,4 +72,26 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run lint-imports      # fails if the domain or application imports an adapter or technology
+```
+
+## Frontend
+
+With the mock vendor and backend running:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The dev server passes `/api` requests to the backend on port 8000, so the browser never contacts the vendor or sees its key.
+
+The form checks input for quick feedback, and the backend checks it again. Amounts are shown in Australian dollars, which is an assumption.
+
+Run the checks from `frontend/`:
+
+```sh
+npm test
+npm run lint             # also fails if a component calls the backend directly
+npm run typecheck
 ```
