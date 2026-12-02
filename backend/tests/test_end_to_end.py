@@ -70,6 +70,26 @@ def test_a_vendor_error_is_a_502(env: pytest.MonkeyPatch) -> None:
     assert (status, error["error"]) == (502, "QuoteFailed")
 
 
+def test_every_line_about_a_request_has_the_id_staff_are_given(
+    env: pytest.MonkeyPatch, logs: pytest.LogCaptureFixture
+) -> None:
+    with running_vendor(error_rate=1) as url:
+        _, error = post_quote(env, url)
+
+    lines = [
+        (record.name, record.levelname, record.__dict__["request_id"])
+        for record in logs.records
+        if record.name.startswith("quotes.") or "/commission-quotes" in record.getMessage()
+    ]
+    request_id = error["requestId"]
+    assert lines == [
+        ("httpx2", "INFO", request_id),
+        ("quotes.adapters.http_commission_quoter", "WARNING", request_id),
+        ("httpx2", "INFO", request_id),
+        ("quotes.adapters.routes", "ERROR", request_id),
+    ]
+
+
 def test_a_slow_vendor_is_a_504(env: pytest.MonkeyPatch) -> None:
     env.setenv("VENDOR_TIMEOUT_SECONDS", "0.2")
     with running_vendor(slow_rate=1, slow_seconds=1) as url:

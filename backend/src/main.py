@@ -11,6 +11,7 @@ from pydantic import Field, HttpUrl, PositiveFloat, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from quotes.adapters.http_commission_quoter import HttpCommissionQuoter
+from quotes.adapters.request_id import RequestIdFilter, RequestIdMiddleware
 from quotes.adapters.routes import add_error_handlers, quote_router
 
 
@@ -36,7 +37,7 @@ class Settings(BaseSettings):
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    _set_up_logging()
 
     settings = Settings()
     client = httpx2.AsyncClient(base_url=str(settings.vendor_api_url))
@@ -54,4 +55,15 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Commission quotes", lifespan=lifespan)
     app.include_router(quote_router(quoter))
     add_error_handlers(app)
+    app.add_middleware(RequestIdMiddleware)
     return app
+
+
+def _set_up_logging() -> None:
+    handler = logging.StreamHandler()
+    handler.addFilter(RequestIdFilter())
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(request_id)s] %(name)s %(message)s",
+        handlers=[handler],
+    )

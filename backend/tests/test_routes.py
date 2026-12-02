@@ -1,5 +1,4 @@
 import json
-import logging
 from typing import Any
 
 import pytest
@@ -7,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from examples import LOAN, FakeCommissionQuoter
+from quotes.adapters.request_id import RequestIdMiddleware
 from quotes.adapters.routes import add_error_handlers, quote_router
 from quotes.application.ports import QuoteFailed, QuoteTimedOut
 
@@ -17,6 +17,7 @@ def client(quoter: FakeCommissionQuoter) -> TestClient:
     app = FastAPI()
     app.include_router(quote_router(quoter))
     add_error_handlers(app)
+    app.add_middleware(RequestIdMiddleware)
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -102,14 +103,14 @@ def test_a_body_that_is_not_json_is_refused() -> None:
     ],
 )
 def test_failures_are_logged_in_full_but_not_shown_to_the_user(
-    failure: Exception, status: int, error: str, caplog: pytest.LogCaptureFixture
+    failure: Exception, status: int, error: str, logs: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.ERROR):
-        response = client(FakeCommissionQuoter(failure)).post("/api/quotes", json=BODY)
+    response = client(FakeCommissionQuoter(failure)).post("/api/quotes", json=BODY)
 
     assert response.status_code == status
     assert response.json()["error"] == error
     assert response.json()["message"]
     assert "internal detail" not in response.text
-    assert "internal detail" in caplog.text
-    assert response.json()["requestId"] in caplog.text
+    [record] = [record for record in logs.records if record.levelname == "ERROR"]
+    assert "internal detail" in record.getMessage()
+    assert record.__dict__["request_id"] == response.json()["requestId"]

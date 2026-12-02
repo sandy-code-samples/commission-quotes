@@ -3,13 +3,13 @@
 import logging
 from decimal import Decimal
 from typing import Annotated
-from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from quotes.adapters.request_id import current_request_id
 from quotes.application.generate_quote import generate_quote
 from quotes.application.ports import CommissionQuoter, QuoteFailed, QuoteTimedOut
 from quotes.domain.commission_quote import CommissionQuote
@@ -143,9 +143,8 @@ def _invalid_loan(fields: list[FieldProblem]) -> JSONResponse:
 
 def _log_failure(what: str, exc: Exception) -> str:
     """Logs the failure and returns the ID that finds it in the logs."""
-    request_id = uuid4().hex
-    logger.error("%s, request %s: %s", what, request_id, exc, exc_info=exc)
-    return request_id
+    logger.error("%s: %s", what, exc, exc_info=exc)
+    return current_request_id()
 
 
 def _error(status_code: int, body: ErrorResponse) -> JSONResponse:
