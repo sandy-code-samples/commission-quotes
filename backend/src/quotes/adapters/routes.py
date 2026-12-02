@@ -101,14 +101,15 @@ def _handle_malformed_request(_: Request, exc: Exception) -> JSONResponse:
 
 
 def _handle_quote_failed(_: Request, exc: Exception) -> JSONResponse:
-    request_id = _log_failure("Quote failed", exc)
+    # Expected now and then, so there is no traceback to mistake for a crash.
+    logger.error("Quote failed: %s", _with_cause(exc))
     if isinstance(exc, QuoteTimedOut):
         return _error(
             504,
             ErrorResponse(
                 error="QuoteTimedOut",
                 message="The quote service took too long to respond. Please try again.",
-                requestId=request_id,
+                requestId=current_request_id(),
             ),
         )
     return _error(
@@ -116,18 +117,19 @@ def _handle_quote_failed(_: Request, exc: Exception) -> JSONResponse:
         ErrorResponse(
             error="QuoteFailed",
             message="The quote service is not available right now. Please try again shortly.",
-            requestId=request_id,
+            requestId=current_request_id(),
         ),
     )
 
 
 def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
+    logger.error("Unhandled error: %s", exc, exc_info=exc)
     return _error(
         500,
         ErrorResponse(
             error="InternalError",
             message="Something went wrong. Please try again.",
-            requestId=_log_failure("Unhandled error", exc),
+            requestId=current_request_id(),
         ),
     )
 
@@ -141,10 +143,10 @@ def _invalid_loan(fields: list[FieldProblem]) -> JSONResponse:
     )
 
 
-def _log_failure(what: str, exc: Exception) -> str:
-    """Logs the failure and returns the ID that finds it in the logs."""
-    logger.error("%s: %s", what, exc, exc_info=exc)
-    return current_request_id()
+def _with_cause(exc: Exception) -> str:
+    """Describes the failure and what caused it, if that says more, on one line."""
+    cause = " ".join(str(exc.__cause__ or "").split())
+    return f"{exc} ({cause})" if cause else str(exc)
 
 
 def _error(status_code: int, body: ErrorResponse) -> JSONResponse:

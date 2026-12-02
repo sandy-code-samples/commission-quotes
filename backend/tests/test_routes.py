@@ -114,3 +114,28 @@ def test_failures_are_logged_in_full_but_not_shown_to_the_user(
     [record] = [record for record in logs.records if record.levelname == "ERROR"]
     assert "internal detail" in record.getMessage()
     assert record.__dict__["request_id"] == response.json()["requestId"]
+
+
+def test_a_vendor_failure_is_logged_on_one_line_with_its_cause(
+    logs: pytest.LogCaptureFixture,
+) -> None:
+    failure = QuoteFailed("The response does not match the contract")
+    failure.__cause__ = ValueError("totalCommission\n  Field required")
+
+    client(FakeCommissionQuoter(failure)).post("/api/quotes", json=BODY)
+
+    [record] = [record for record in logs.records if record.levelname == "ERROR"]
+    assert record.getMessage() == (
+        "Quote failed: The response does not match the contract (totalCommission Field required)"
+    )
+    assert record.exc_info is None
+
+
+def test_an_unexpected_error_is_logged_with_its_traceback(logs: pytest.LogCaptureFixture) -> None:
+    failure = RuntimeError("A bug")
+
+    client(FakeCommissionQuoter(failure)).post("/api/quotes", json=BODY)
+
+    [record] = [record for record in logs.records if record.levelname == "ERROR"]
+    assert record.exc_info is not None
+    assert record.exc_info[1] is failure
